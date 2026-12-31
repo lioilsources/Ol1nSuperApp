@@ -1,65 +1,33 @@
-# Ol1nSuperApp — CLAUDE.md
+# Ol1nSuperApp
 
-## Overview
+## Účel
+Osobní „super-appka“ pro domácí NAS: Flutter klient (`superol1n_app/`) a Go brána (`superol1n/`), která pod jedním API skládá AI chat, Sonarr, Radarr, SABnzbd a události (WebSocket). Vedle je samostatná služba `ol1n-vault/`: UseNet archiv s krypto platbami (NOWPayments). Plány: `Prompts/01-PLAN-SUPEROL1N.md`, `Prompts/02-PLAN-VAULT.md`.
 
-Flutter super-app (`superol1n_app`) with a Go backend (`superol1n`). App aggregates multiple features under one shell. Backend is a Go HTTP service with SQLite, deployed via systemd.
-
-Flutter app lives in `superol1n_app/`, Go backend in `superol1n/`.
-
-## Flutter App
-
-```bash
-cd superol1n_app
-flutter pub get
-flutter run
-flutter run -d ios
-flutter run -d android
-flutter build apk
-flutter build ios
-flutter analyze
+## Build a test
 ```
-
+cd superol1n_app && flutter pub get && flutter analyze --no-fatal-infos && flutter test   # gate = CI
+cd superol1n && make build        # go build ./cmd/server; make build-nas = linux/amd64
+cd ol1n-vault && make build       # make test, make vet; build-nas bez CGO
 ```
-superol1n_app/lib/
-├── main.dart
-└── modules/             # Feature modules (one dir per feature)
-    shared/              # Shared widgets, utilities
-    core/
-```
+CI (`.github/workflows/ci.yml`) staví jen appku (analyze, test, Android debug APK, iOS bez podpisu); Go služby CI netestuje. Release workflows na tag `v*`.
+Konfigurace brány: `cp superol1n/config.yaml.example superol1n/config.yaml` (gitignorované, skutečné hodnoty jen tam); vault čte `.env` podle `ol1n-vault/.env.example`.
 
-## Go Backend
+## Mapa
+- `superol1n/cmd/server` — vstup; `internal/gateway` (server, router, middleware auth/cors/logger); `internal/module` (rozhraní modulu, každý modul se připojí pod `/api/<prefix>/`)
+- `superol1n/internal/modules/` — `ai` (LLM klient), `sonarr`, `radarr`, `sabnzbd`, `events` (hub pro `/ws/events`); `db/sqlite.go`; `systemd/` unit pro NAS
+- `superol1n_app/lib/` — `core/` (api_client, config, websocket, settings), `modules/` (`ai`, `media`, `downloads`, `events`; jeden adresář na funkci), `shared/`; stav přes `provider`, navigace `go_router`, HTTP `dio`
+- `ol1n-vault/` — chi router, `internal/nntp` (klient, yEnc, NZB), `payment` (NOWPayments + webhook), `jobs` (upload/download worker), `sse`, `db` (SQLite, migrace); vlastní `CLAUDE.md` s kritickými pravidly (HMAC webhooků, idempotence)
+- `Prompts/` — plány; `.github/workflows/` — CI a release (z Distribution)
 
-```bash
-cd superol1n
-go build -o bin/superol1n ./cmd/...
-make build
+## Invarianty
+- Konfigurace a klíče jen v gitignorovaných souborech; do repa patří jen `*.example`.
+- Modul brány se přidává implementací `module.Module` a registrací v `cmd/server/main.go`.
+- Vault: webhook `/upload/payment-confirm` je veřejný, ostatní endpointy chrání `X-Vault-Key`; podrobnosti v `ol1n-vault/CLAUDE.md`.
+- Plán je širší než kód: appka nemá obrazovku pro vault a brána nemá modul Plex.
 
-# Run
-./bin/superol1n
+## Odchylky
+- Go modul brány se jmenuje `github.com/ol1ne/superol1n` (ne `lioilsources`); je to jen název modulu.
 
-# Config
-cp config.yaml.example config.yaml
-# edit config.yaml
-```
-
-```
-superol1n/
-├── cmd/                 # Entry point
-├── config.yaml          # App config (git-ignored)
-├── config.yaml.example  # Config template
-├── db/                  # SQLite schema, migrations
-├── internal/            # Business logic
-├── go.mod
-├── Makefile
-└── systemd/             # systemd unit file for NAS deploy
-```
-
-## Vault
-
-`ol1n-vault/` — separate vault/secrets service or key store used by the app.
-
-## Conventions
-
-- Backend port: check `config.yaml.example`
-- SQLite DB path: configured in `config.yaml`
-- Systemd service: in `superol1n/systemd/`
+## Kam dál
+- Stav a pořadí práce: `Prompts/01-PLAN-SUPEROL1N.md` (brána, moduly), `Prompts/02-PLAN-VAULT.md` (vault, §11 pořadí implementace)
+- Vydání appky: skill `release-flutter`
